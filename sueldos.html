@@ -69,7 +69,7 @@ html{background:var(--cream);color:var(--ink);font-family:'Barlow',sans-serif;fo
 .tab.active{background:var(--brown-dark);color:#f5e8d8;border-color:var(--brown-dark);}
 
 /* KPI */
-.kpi-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:1.25rem;}
+.kpi-strip{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:1.25rem;}
 .kpi{background:#fff;border:0.5px solid var(--border);border-radius:6px;padding:0.9rem 1rem;}
 .kpi-lbl{font-family:'DM Mono',monospace;font-size:9px;letter-spacing:0.1em;text-transform:uppercase;color:var(--ink-3);margin-bottom:3px;}
 .kpi-val{font-family:'Libre Baskerville',serif;font-size:1.4rem;font-weight:700;color:var(--brown-mid);line-height:1;}
@@ -112,7 +112,7 @@ tfoot td:first-child,tfoot td:nth-child(2){text-align:left;}
 .modal-sub{color:rgba(245,232,216,0.6);font-family:'DM Mono',monospace;font-size:10px;margin-top:2px;}
 .modal-close{background:transparent;border:1px solid rgba(245,232,216,0.3);color:#f5e8d8;font-size:16px;width:28px;height:28px;border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .modal-body{padding:1.5rem;}
-.modal-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:1.25rem;}
+.modal-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:1.25rem;}
 .modal-kpi{background:var(--cream-2);border-radius:6px;padding:0.9rem 1rem;}
 .modal-kpi-lbl{font-family:'DM Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:0.1em;color:var(--ink-3);margin-bottom:3px;}
 .modal-kpi-val{font-family:'Libre Baskerville',serif;font-size:1.3rem;font-weight:700;color:var(--brown-mid);}
@@ -213,6 +213,7 @@ body { padding-top: 2px; }
               <th id="th-extras" style="display:none">Hs Extra/Viand.</th>
               <th id="th-agui" style="display:none">Aguinaldo/Vac.</th>
               <th id="th-total">Total</th>
+              <th id="th-dia">$/día</th>
             </tr></thead>
             <tbody id="modal-tbody"></tbody>
             <tfoot id="modal-tfoot"></tfoot>
@@ -291,6 +292,7 @@ body { padding-top: 2px; }
               <th style="text-align:left">Empleado</th>
               <th>Días</th>
               <th>$ Total</th>
+              <th>$/día</th>
             </tr></thead>
             <tbody id="tbody-res-prom"></tbody>
             <tfoot id="tfoot-res-prom"></tfoot>
@@ -356,6 +358,8 @@ body { padding-top: 2px; }
             <th onclick="sortTable('tbl-emp',7)">Aguinaldo/Vac.</th>
             <th onclick="sortTable('tbl-emp',8)">Total</th>
             <th onclick="sortTable('tbl-emp',9)">Prom. mensual</th>
+            <th onclick="sortTable('tbl-emp',10)">$/día</th>
+            <th onclick="sortTable('tbl-emp',11)">$/día s/aguin.</th>
           </tr></thead>
           <tbody id="tbody-emp"></tbody>
           <tfoot id="tfoot-emp"></tfoot>
@@ -407,6 +411,7 @@ body { padding-top: 2px; }
             <th>Hs Extra/Viand.</th>
             <th>Aguinaldo/Vac.</th>
             <th>Total</th>
+            <th>$/día</th>
           </tr></thead>
           <tbody id="tbody-det"></tbody>
         </table>
@@ -547,6 +552,8 @@ function parseCSV(text){
 // ---- HELPERS ----
 function allMesOrd(){ return [...new Set(RAW.map(r=>r.mes))].sort((a,b)=>{const ai=MESES_ORD.findIndex(m=>a.startsWith(m)),bi=MESES_ORD.findIndex(m=>b.startsWith(m));const ay=parseInt(a.split(',')[1]||'26'),by=parseInt(b.split(',')[1]||'26');return ay!==by?ay-by:ai-bi;}); }
 function filtered(){ return RAW.filter(r=>selMes.has(r.mes)&&selEmp.has(r.emp)); }
+function porDia(monto,dias){ return dias>0?monto/dias:0; }
+function fmtDia(monto,dias){ return dias>0?'$'+fmt(monto/dias):'-'; }
 function getLbl(m){ return MES_LBL[m]||(m.split(',')[0].slice(0,3)+'-'+(m.split(',')[1]||'')); }
 
 // ---- FILTROS ----
@@ -614,12 +621,14 @@ function renderKPIs(data){
   const extras=data.reduce((s,r)=>s+r.extras,0);
   const aguinaldo=data.reduce((s,r)=>s+r.aguinaldo,0);
   const emps=new Set(data.map(r=>r.emp)).size;
+  const dias=data.reduce((s,r)=>s+r.dias,0);
   document.getElementById('kpis').innerHTML=`
     <div class="kpi"><div class="kpi-lbl">Total sueldos</div><div class="kpi-val">${fmtM(total)}</div><div class="kpi-sub">período seleccionado</div></div>
     <div class="kpi"><div class="kpi-lbl">Sueldo / Guard.</div><div class="kpi-val">${fmtM(sueldo)}</div><div class="kpi-sub">${total>0?(sueldo/total*100).toFixed(1):0}% del total</div></div>
     <div class="kpi"><div class="kpi-lbl">Extras / Viandas</div><div class="kpi-val">${fmtM(extras)}</div><div class="kpi-sub">${total>0?(extras/total*100).toFixed(1):0}% del total</div></div>
     <div class="kpi"><div class="kpi-lbl">Aguinaldo / Vac.</div><div class="kpi-val">${fmtM(aguinaldo)}</div><div class="kpi-sub">${total>0?(aguinaldo/total*100).toFixed(1):0}% del total</div></div>
     <div class="kpi"><div class="kpi-lbl">Empleados</div><div class="kpi-val">${emps}</div><div class="kpi-sub">activos en selección</div></div>
+    <div class="kpi"><div class="kpi-lbl">$ por día</div><div class="kpi-val">${fmtDia(total,dias)}</div><div class="kpi-sub">sin aguin./vac.: ${fmtDia(total-aguinaldo,dias)}</div></div>
   `;
 }
 
@@ -697,7 +706,7 @@ function renderResumen(data){
   }
 
   // Tabla promedios
-  let htmlProm=''; let tpD=0,tpT=0,tpC=0;
+  let htmlProm=''; let tpD=0,tpT=0,tpC=0,tpDias=0,tpTot=0;
   empsSorted.forEach((emp,i)=>{
     const empData=lookup[emp]||{};
     const mesesEmp=mesesVis.filter(m=>empData[m]);
@@ -707,16 +716,20 @@ function renderResumen(data){
     const promDias=mesesActivos.reduce((s,m)=>s+(empData[m]?.dias||0),0)/nMeses;
     const promTot =mesesActivos.reduce((s,m)=>s+(empData[m]?.total||0),0)/nMeses;
     tpD+=promDias; tpT+=promTot; tpC++;
+    const dEmp=mesesActivos.reduce((s,m)=>s+(empData[m]?.dias||0),0);
+    const tEmp=mesesActivos.reduce((s,m)=>s+(empData[m]?.total||0),0);
+    tpDias+=dEmp; tpTot+=tEmp;
     htmlProm+=`<tr onclick="openLegajo('${emp.replace(/'/g,"\'")}')">
       <td style="text-align:left;font-weight:500">${emp}</td>
       <td>${promDias.toFixed(1)}</td>
       <td style="font-weight:600">$${fmt(promTot)}</td>
+      <td>${fmtDia(tEmp,dEmp)}</td>
     </tr>`;
   });
   const tp=document.getElementById('tbody-res-prom');
-  if(tp) tp.innerHTML=htmlProm||'<tr><td colspan="3" class="no-data">Sin datos</td></tr>';
+  if(tp) tp.innerHTML=htmlProm||'<tr><td colspan="4" class="no-data">Sin datos</td></tr>';
   const tf=document.getElementById('tfoot-res-prom');
-  if(tf) tf.innerHTML=`<tr><td style="text-align:left">PROM.</td><td>${tpC>0?(tpD/tpC).toFixed(1):'—'}</td><td>$${fmt(tpC>0?tpT/tpC:0)}</td></tr>`;
+  if(tf) tf.innerHTML=`<tr><td style="text-align:left">PROM.</td><td>${tpC>0?(tpD/tpC).toFixed(1):'—'}</td><td>$${fmt(tpC>0?tpT/tpC:0)}</td><td>${fmtDia(tpTot,tpDias)}</td></tr>`;
 
   renderResCharts(data);
 }
@@ -747,14 +760,17 @@ function renderEmpleados(data){
       <td>$${fmt(v.aguinaldo)}</td>
       <td style="font-weight:600">$${fmt(v.total)}</td>
       <td>$${fmt(prom)}</td>
+      <td style="font-weight:600">${fmtDia(v.total,v.dias)}</td>
+      <td>${fmtDia(v.total-v.aguinaldo,v.dias)}</td>
     </tr>`;
   });
-  document.getElementById('tbody-emp').innerHTML=html||'<tr><td colspan="10" class="no-data">Sin datos</td></tr>';
+  document.getElementById('tbody-emp').innerHTML=html||'<tr><td colspan="12" class="no-data">Sin datos</td></tr>';
   document.getElementById('tfoot-emp').innerHTML=`<tr>
     <td>—</td><td>TOTAL</td><td>—</td><td>—</td>
     <td style="font-weight:600">${tm>0?(td/tm).toFixed(1):'—'}</td>
     <td>$${fmt(ts)}</td><td>$${fmt(te)}</td><td>$${fmt(ta)}</td>
     <td>$${fmt(tt)}</td><td>—</td>
+    <td style="font-weight:600">${fmtDia(tt,td)}</td><td>${fmtDia(tt-ta,td)}</td>
   </tr>`;
 }
 
@@ -779,6 +795,7 @@ function openLegajo(emp){
     <div class="modal-kpi"><div class="modal-kpi-lbl">Total período</div><div class="modal-kpi-val">${fmtM(total)}</div><div style="font-size:11px;color:var(--ink-3);margin-top:3px">${mesesTrabajados} meses trabajados</div></div>
     <div class="modal-kpi"><div class="modal-kpi-lbl">Prom. mensual $</div><div class="modal-kpi-val">${fmtM(promMensual)}</div><div style="font-size:11px;color:var(--ink-3);margin-top:3px">total ÷ ${mesesTrabajados} meses</div></div>
     <div class="modal-kpi"><div class="modal-kpi-lbl">Prom. días/mes</div><div class="modal-kpi-val">${promDias.toFixed(1)}</div><div style="font-size:11px;color:var(--ink-3);margin-top:3px">días ÷ ${mesesTrabajados} meses</div></div>
+    <div class="modal-kpi"><div class="modal-kpi-lbl">$ por día</div><div class="modal-kpi-val">${fmtDia(total,totalDias)}</div><div style="font-size:11px;color:var(--ink-3);margin-top:3px">sin aguin./vac.: ${fmtDia(total-aguinaldo,totalDias)}</div></div>
   `;
 
   // Gráfico evolución
@@ -813,6 +830,7 @@ function openLegajo(emp){
       <td>${r.extras>0?'$'+fmt(r.extras):'-'}</td>
       <td>${r.aguinaldo>0?'$'+fmt(r.aguinaldo):'-'}</td>
       <td style="font-weight:600">$${fmt(r.total)}</td>
+      <td>${fmtDia(r.total,r.dias)}</td>
     </tr>`;
   });
   document.getElementById('modal-tbody').innerHTML=html;
@@ -826,11 +844,13 @@ function openLegajo(emp){
     <td>$${fmt(te)}</td>
     <td>$${fmt(ta)}</td>
     <td style="font-weight:700">$${fmt(tt)}</td>
+    <td style="font-weight:700">${fmtDia(tt,td)}</td>
   </tr><tr style="background:rgba(200,148,30,0.08);border-top:1px dashed var(--border)">
     <td style="font-family:'DM Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:0.08em;color:var(--gold)">Prom. mensual</td>
     <td style="color:var(--brown-mid);font-weight:600">${promDiasTbl.toFixed(1)}</td>
     <td colspan="3" style="color:var(--ink-3);font-size:10px;text-align:center">÷ ${mesesCount} meses</td>
     <td style="color:var(--brown-mid);font-weight:700">$${fmt(promTotTbl)}</td>
+    <td></td>
   </tr>`;
 
   document.getElementById('modal-overlay').classList.add('open');
@@ -866,7 +886,7 @@ function printLegajo(){
     .hdr{border-bottom:2px solid #3d2410;padding-bottom:10px;margin-bottom:14px;}
     h2{font-size:1.3rem;color:#3d2410;margin-bottom:2px;}
     .sub{color:#888;font-size:10px;}
-    .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px;}
+    .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px;}
     .modal-kpi{background:#f0e8dc;border-radius:4px;padding:10px 12px;}
     .modal-kpi-lbl{font-size:9px;text-transform:uppercase;letter-spacing:0.1em;color:#a0897a;margin-bottom:3px;}
     .modal-kpi-val{font-size:1.15rem;font-weight:700;color:#7a4f2e;}
@@ -950,9 +970,10 @@ function renderDetalle(data){
       <td>${r.extras>0?'$'+fmt(r.extras):'-'}</td>
       <td>${r.aguinaldo>0?'$'+fmt(r.aguinaldo):'-'}</td>
       <td style="font-weight:600">$${fmt(r.total)}</td>
+      <td>${fmtDia(r.total,r.dias)}</td>
     </tr>`;
   });
-  document.getElementById('tbody-det').innerHTML=html||'<tr><td colspan="7" class="no-data">Sin datos</td></tr>';
+  document.getElementById('tbody-det').innerHTML=html||'<tr><td colspan="8" class="no-data">Sin datos</td></tr>';
 }
 
 // ---- CHART HELPERS ----
