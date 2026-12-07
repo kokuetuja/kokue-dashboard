@@ -518,8 +518,16 @@ body { padding-top: 2px; }
 
 <script>
 const CSV_URL = 'https://script.google.com/macros/s/AKfycbxdBvxcwwhHb9ALiZh5m-XizCObc5GCd8naQTKASNykm__8pJP2iWrDGx-YyEqUsu8s5Q/exec';
-const MESES_ORD = ['noviembre,25','diciembre,25','enero,26','febrero,26','marzo,26','abril,26','mayo,26','junio,26','julio,26','agosto,26','septiembre,26','octubre,26'];
-const MES_LBL = {'noviembre,25':'nov-25','diciembre,25':'dic-25','enero,26':'ene-26','febrero,26':'feb-26','marzo,26':'mar-26','abril,26':'abr-26','mayo,26':'may-26','junio,26':'jun-26','julio,26':'jul-26','agosto,26':'ago-26','septiembre,26':'sep-26','octubre,26':'oct-26'};
+// Meses de nov-25 a dic-35, generados solos: no hace falta agregar cada mes nuevo a mano.
+const MESES_ORD = [];
+const MES_LBL = {};
+(function(){
+  const N=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  for(let y=25;y<=35;y++) N.forEach((n,i)=>{
+    if(y===25 && i<10) return;
+    const k=n+','+y; MESES_ORD.push(k); MES_LBL[k]=n.slice(0,3)+'-'+y;
+  });
+})();
 
 let RAW = [];
 let selMes, selHot, selTipo;
