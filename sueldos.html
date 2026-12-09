@@ -442,12 +442,13 @@ body { padding-top: 2px; }
   <!-- REPORTES -->
   <div id="tab-reportes" style="display:none">
     <div class="sec-title">Reporte individual por empleado</div>
-    <p style="font-size:12px;color:var(--ink-2);margin-bottom:1rem">Un PDF por empleado con lo cobrado mes a mes, listo para enviar. Usa los meses y empleados elegidos en los filtros (atajo: <b>Últ. 3</b>).</p>
+    <p style="font-size:12px;color:var(--ink-2);margin-bottom:1rem">Un PDF por empleado con lo cobrado mes a mes, listo para enviar, o un reporte general con todos juntos. Usa los meses y empleados elegidos en los filtros (atajo: <b>Últ. 3</b>).</p>
     <div class="rep-bar">
       <span style="font-family:'DM Mono',monospace;font-size:9px;letter-spacing:0.1em;text-transform:uppercase;color:var(--ink-3);">Período:</span>
       <span class="rep-per" id="rep-periodo">—</span>
       <span style="flex:1"></span>
-      <button class="btn-rep" onclick="descargarTodosReportes()">⬇ Descargar todos (ZIP)</button>
+      <button class="btn-rep" onclick="descargarReporteGeneral()">📊 Reporte general (todos)</button>
+      <button class="btn-rep" onclick="descargarTodosReportes()">⬇ Individuales (ZIP)</button>
     </div>
     <div class="table-card">
       <div class="table-wrap">
@@ -1262,6 +1263,126 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
   doc.text('Emitido el ' + new Date().toLocaleDateString('es-AR'), W-M, H-12, {align:'right'});
   return {doc, periodo};
 }
+
+// ---- REPORTE GENERAL (TODOS LOS EMPLEADOS) ----
+function buildReporteGeneralPDF(JsPDF, rows, meses, lblFn){
+  const land = meses.length > 4;
+  const doc = new JsPDF({unit:'mm', format:'a4', orientation: land?'landscape':'portrait'});
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const M = 16;
+  const money = v => '$ ' + Math.round(v).toLocaleString('es-AR');
+  const fDias = v => v.toLocaleString('es-AR',{maximumFractionDigits:1});
+  const BROWN_DARK=[61,36,16], BROWN_MID=[122,79,46], BROWN_LIGHT=[200,121,65], CREAM=[240,232,220], CREAM3=[232,216,196], GOLD=[200,148,30], INK3=[160,137,122];
+  const periodo = meses.length ? (lblFn(meses[0]) + (meses.length>1 ? ' a ' + lblFn(meses[meses.length-1]) : '')) : '';
+  const activa = r => r.total>0 || r.dias>0;
+  const data = rows.filter(r=>meses.includes(r.mes) && activa(r));
+
+  const header = (sub) => {
+    doc.setFillColor(...BROWN_DARK); doc.rect(0,0,W,30,'F');
+    doc.setTextColor(245,232,216); doc.setFont('helvetica','normal'); doc.setFontSize(8);
+    doc.text('KOKUE TUJA S.R.L.  ·  RESUMEN GENERAL DE SUELDOS', M, 11);
+    doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.text(sub, M, 21);
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text('Período: ' + periodo, W-M, 21, {align:'right'});
+  };
+  const footer = () => {
+    doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(M, H-14, W-M, H-14);
+    doc.setTextColor(...INK3); doc.setFontSize(7.5); doc.setFont('helvetica','normal');
+    doc.text('Importes según planilla de sueldos de Kokue Tuja S.R.L.', M, H-9);
+    doc.text('Emitido el ' + new Date().toLocaleDateString('es-AR') + '  ·  Pág. ' + doc.internal.getNumberOfPages(), W-M, H-9, {align:'right'});
+  };
+
+  // Totales
+  const tot = data.reduce((s,r)=>s+r.total,0), dias = data.reduce((s,r)=>s+r.dias,0);
+  const emps = [...new Set(data.map(r=>r.emp))];
+  const porMes = meses.map(m=>{ const rs=data.filter(r=>r.mes===m); return {m, total:rs.reduce((s,r)=>s+r.total,0), dias:rs.reduce((s,r)=>s+r.dias,0), n:rs.length}; });
+  const mesesConDatos = porMes.filter(x=>x.n>0).length;
+
+  header('Todos los empleados');
+  const kpis = [
+    ['TOTAL COBRADO', money(tot)],
+    ['PROMEDIO MENSUAL', money(mesesConDatos?tot/mesesConDatos:0)],
+    ['EMPLEADOS', String(emps.length)],
+    ['$ POR DÍA (promedio)', dias>0?money(tot/dias):'-'],
+  ];
+  const kw = (W-2*M-9)/4; let y = 38;
+  kpis.forEach((k,i)=>{
+    const x = M + i*(kw+3);
+    doc.setFillColor(...CREAM); doc.roundedRect(x,y,kw,18,1.5,1.5,'F');
+    doc.setTextColor(...INK3); doc.setFontSize(6.5); doc.setFont('helvetica','normal'); doc.text(k[0], x+3, y+6);
+    doc.setTextColor(...BROWN_MID); doc.setFontSize(11.5); doc.setFont('helvetica','bold'); doc.text(k[1], x+3, y+14);
+  });
+
+  // Gráfico 1: total pagado por mes
+  y += 26;
+  doc.setTextColor(...BROWN_DARK); doc.setFont('helvetica','bold'); doc.setFontSize(9);
+  doc.text('TOTAL PAGADO POR MES', M, y);
+  const ch = land?38:46, cw = W-2*M, base = y+6+ch;
+  const maxV = Math.max(...porMes.map(f=>f.total),1);
+  doc.setDrawColor(...CREAM3); doc.setLineWidth(0.2);
+  for(let i=1;i<=4;i++){ const gy=base-ch*0.85*i/4; doc.line(M,gy,M+cw,gy); }
+  doc.setDrawColor(...INK3); doc.setLineWidth(0.3); doc.line(M,base,M+cw,base);
+  const slot = cw/Math.max(porMes.length,1), bw = Math.min(28, slot*0.55);
+  porMes.forEach((f,i)=>{
+    const cx = M+slot*i+slot/2, h = ch*0.85*f.total/maxV;
+    doc.setFillColor(...BROWN_MID); doc.rect(cx-bw/2, base-h, bw, h, 'F');
+    doc.setTextColor(...BROWN_DARK); doc.setFont('helvetica','bold'); doc.setFontSize(8.5);
+    doc.text(money(f.total), cx, base-h-2, {align:'center'});
+    doc.setFontSize(9); doc.text(lblFn(f.m), cx, base+5, {align:'center'});
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...INK3);
+    doc.text(f.n+' empleados  ·  '+(f.dias?money(f.total/f.dias)+'/día':'-'), cx, base+9.5, {align:'center'});
+  });
+
+  // Tabla: un renglón por empleado, una columna por mes
+  const lista = emps.map(e=>{
+    const rs = data.filter(r=>r.emp===e);
+    const t = rs.reduce((s,r)=>s+r.total,0), d = rs.reduce((s,r)=>s+r.dias,0);
+    return {e, rs, t, d, n:rs.length};
+  }).sort((a,b)=>b.t-a.t);
+  const body = lista.map(x=>[x.e, fDias(x.n?x.d/x.n:0),
+    ...meses.map(m=>{ const r=x.rs.find(z=>z.mes===m); return r?money(r.total):'-'; }),
+    money(x.t), x.d>0?money(x.t/x.d):'-']);
+  const foot = [['TOTAL', '', ...porMes.map(f=>money(f.total)), money(tot), dias>0?money(tot/dias):'-']];
+  const cs = {0:{halign:'left', fontStyle:'bold'}}; cs[2+meses.length] = {fontStyle:'bold', textColor:BROWN_MID};
+  doc.autoTable({
+    startY: base+15, margin:{left:M,right:M, bottom:20},
+    head:[['Empleado','Prom. días/mes', ...meses.map(lblFn), 'Total período', '$ por día']],
+    body, foot, theme:'plain', showFoot:'lastPage',
+    styles:{font:'helvetica', fontSize: meses.length>4?7.5:8.5, cellPadding:{top:2.2,bottom:2.2,left:2.5,right:2.5}, textColor:[42,31,20], halign:'right'},
+    headStyles:{fillColor:BROWN_DARK, textColor:[245,232,216], fontSize:7.5, fontStyle:'bold', halign:'right'},
+    footStyles:{fillColor:CREAM3, textColor:BROWN_DARK, fontStyle:'bold', halign:'right'},
+    columnStyles: cs,
+    didParseCell:d=>{ if(d.column.index===0) d.cell.styles.halign='left'; },
+    didDrawCell:d=>{ if(d.section==='body'){ doc.setDrawColor(...CREAM); doc.setLineWidth(0.2); doc.line(d.cell.x, d.cell.y+d.cell.height, d.cell.x+d.cell.width, d.cell.y+d.cell.height);} },
+    didDrawPage: footer,
+  });
+
+  // Página 2: ranking por empleado
+  doc.addPage(); header('Total cobrado por empleado');
+  y = 40;
+  doc.setTextColor(...BROWN_DARK); doc.setFont('helvetica','bold'); doc.setFontSize(9);
+  doc.text('TOTAL DEL PERÍODO POR EMPLEADO  ·  con promedio de días por mes y $ por día', M, y);
+  y += 6;
+  const nameW = 48, infoW = 52, barMax = W-2*M-nameW-infoW-24;
+  const maxT = Math.max(...lista.map(x=>x.t),1);
+  const rowH = Math.min(11, (H-40-y)/Math.max(lista.length,1));
+  lista.forEach((x,i)=>{
+    const ry = y + i*rowH;
+    if(i%2===0){ doc.setFillColor(250,246,240); doc.rect(M, ry, W-2*M, rowH, 'F'); }
+    doc.setTextColor(...BROWN_DARK); doc.setFont('helvetica','bold'); doc.setFontSize(8.5);
+    doc.text(x.e, M+2, ry+rowH/2+1.2);
+    const bwid = barMax*x.t/maxT;
+    doc.setFillColor(...(i<3?BROWN_MID:BROWN_LIGHT)); doc.rect(M+nameW, ry+rowH*0.2, bwid, rowH*0.6, 'F');
+    doc.setFontSize(8); doc.text(money(x.t), M+nameW+bwid+2, ry+rowH/2+1.2);
+    doc.setFont('helvetica','normal'); doc.setTextColor(...INK3); doc.setFontSize(7.5);
+    doc.text(fDias(x.n?x.d/x.n:0)+' días/mes  ·  '+(x.d>0?money(x.t/x.d):'-')+'/día', W-M-2, ry+rowH/2+1.2, {align:'right'});
+  });
+  const note = y + lista.length*rowH + 8;
+  doc.setTextColor(...INK3); doc.setFont('helvetica','italic'); doc.setFontSize(7.5);
+  doc.text('Promedios calculados sobre los meses en que cada empleado tuvo días o cobro en el período.', M, note);
+  footer();
+  return {doc, periodo};
+}
+
 function nombreArchivoReporte(emp, periodo){
   const limpio = s => s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _-]/g,' ').replace(/\s+/g,' ').trim();
   return 'Sueldos ' + limpio(emp) + ' ' + limpio(periodo) + '.pdf';
@@ -1303,6 +1424,12 @@ function generarPDFEmpleado(emp){
 function descargarReporte(emp){
   const {doc, periodo} = generarPDFEmpleado(emp);
   doc.save(nombreArchivoReporte(emp, periodo));
+}
+function descargarReporteGeneral(){
+  const meses = mesesReporte(); if(!meses.length) return;
+  const emps = new Set(empsReporte());
+  const {doc, periodo} = buildReporteGeneralPDF(window.jspdf.jsPDF, RAW.filter(r=>emps.has(r.emp)), meses, getLbl);
+  doc.save(nombreArchivoReporte('GENERAL todos los empleados', periodo));
 }
 async function descargarTodosReportes(){
   const emps = empsReporte();
