@@ -7,6 +7,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@400;500&family=Barlow:wght@300;400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 :root{
   --brown:#8B6347;--brown-dark:#3d2410;--brown-mid:#7a4f2e;--brown-light:#c87941;
@@ -148,6 +151,17 @@ tfoot td:first-child,tfoot td:nth-child(2){text-align:left;}
   .chart-row{grid-template-columns:1fr;}
   .modal-kpis{grid-template-columns:repeat(2,1fr);}
 }
+/* PERIODO RAPIDO + REPORTES */
+.quick-per{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap;}
+.quick-per button{flex:1;background:var(--cream);border:0.5px solid var(--border);color:var(--ink-2);font-family:'DM Mono',monospace;font-size:9px;padding:4px 4px;border-radius:3px;cursor:pointer;}
+.quick-per button:hover{background:var(--cream-2);}
+.quick-per button.active{background:var(--brown-dark);color:#f5e8d8;border-color:var(--brown-dark);}
+.rep-bar{background:#fff;border:0.5px solid var(--border);border-radius:6px;padding:0.85rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.rep-bar .rep-per{font-family:'Libre Baskerville',serif;font-size:1rem;color:var(--brown-mid);font-weight:700;}
+.btn-rep{background:var(--brown-dark);color:#f5e8d8;border:none;font-family:'Barlow',sans-serif;font-size:12px;font-weight:600;padding:7px 14px;border-radius:4px;cursor:pointer;}
+.btn-rep:hover{background:var(--brown-mid);}
+.btn-rep.sec{background:transparent;color:var(--brown-mid);border:1px solid var(--brown-mid);padding:4px 10px;font-size:11px;}
+.btn-rep.sec:hover{background:var(--cream-2);}
 </style>
 <style id="kokue-auth-styles">
 /* Hide original static nav-links - replaced by login.js dynamic nav */
@@ -243,6 +257,11 @@ body { padding-top: 2px; }
 <aside class="sidebar">
   <div>
     <div class="sidebar-section-title">Período / Mes</div>
+    <div class="quick-per" id="quick-per">
+      <button onclick="setUltimosMeses(3,this)">Últ. 3</button>
+      <button onclick="setUltimosMeses(6,this)">Últ. 6</button>
+      <button onclick="setUltimosMeses(0,this)">Todo</button>
+    </div>
     <div class="check-list" id="filter-mes"></div>
   </div>
   <div>
@@ -264,6 +283,7 @@ body { padding-top: 2px; }
     <button class="tab" onclick="showTab('empleados',this)">Por empleado</button>
     <button class="tab" onclick="showTab('evolucion',this)">📈 Evolución</button>
     <button class="tab" onclick="showTab('detalle',this)">Detalle</button>
+    <button class="tab" onclick="showTab('reportes',this)">📄 Reportes</button>
   </div>
 
   <!-- RESUMEN -->
@@ -414,6 +434,34 @@ body { padding-top: 2px; }
             <th>$/día</th>
           </tr></thead>
           <tbody id="tbody-det"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- REPORTES -->
+  <div id="tab-reportes" style="display:none">
+    <div class="sec-title">Reporte individual por empleado</div>
+    <p style="font-size:12px;color:var(--ink-2);margin-bottom:1rem">Un PDF por empleado con lo cobrado mes a mes, listo para enviar. Usa los meses y empleados elegidos en los filtros (atajo: <b>Últ. 3</b>).</p>
+    <div class="rep-bar">
+      <span style="font-family:'DM Mono',monospace;font-size:9px;letter-spacing:0.1em;text-transform:uppercase;color:var(--ink-3);">Período:</span>
+      <span class="rep-per" id="rep-periodo">—</span>
+      <span style="flex:1"></span>
+      <button class="btn-rep" onclick="descargarTodosReportes()">⬇ Descargar todos (ZIP)</button>
+    </div>
+    <div class="table-card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th style="text-align:left">Empleado</th>
+            <th>Meses</th>
+            <th>Días trab.</th>
+            <th>Total cobrado</th>
+            <th>Prom. mensual</th>
+            <th style="text-align:center">PDF</th>
+          </tr></thead>
+          <tbody id="tbody-rep"></tbody>
+          <tfoot id="tfoot-rep"></tfoot>
         </table>
       </div>
     </div>
@@ -612,6 +660,7 @@ function refresh(){
   if(currentTab==='empleados') renderEmpleados(data);
   if(currentTab==='evolucion') refreshEvol(data);
   if(currentTab==='detalle') renderDetalle(data);
+  if(currentTab==='reportes') renderReportes(data);
 }
 
 // ---- KPIs ----
@@ -1123,6 +1172,130 @@ function sortTable(id,col){
 
 // ---- INIT ----
 loadData();
+// ---- REPORTE PDF POR EMPLEADO ----
+// Arma un PDF (jsPDF + autoTable) con lo cobrado por un empleado en los meses indicados.
+// rows: [{mes,emp,dias,sueldo,extras,aguinaldo,total}] ya filtradas para el empleado.
+function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
+  const doc = new JsPDF({unit:'mm', format:'a4'});
+  const W = doc.internal.pageSize.getWidth();
+  const M = 16;
+  const money = v => '$ ' + Math.round(v).toLocaleString('es-AR');
+  const BROWN_DARK=[61,36,16], BROWN_MID=[122,79,46], CREAM=[240,232,220], CREAM3=[232,216,196], GOLD=[200,148,30], INK3=[160,137,122];
+
+  // Encabezado
+  doc.setFillColor(...BROWN_DARK); doc.rect(0,0,W,30,'F');
+  doc.setTextColor(245,232,216); doc.setFont('helvetica','normal'); doc.setFontSize(8);
+  doc.text('KOKUE TUJA S.R.L.  ·  RESUMEN DE HABERES COBRADOS', M, 11);
+  doc.setFont('helvetica','bold'); doc.setFontSize(17);
+  doc.text(emp, M, 21);
+  const periodo = meses.length ? (lblFn(meses[0]) + (meses.length>1 ? ' a ' + lblFn(meses[meses.length-1]) : '')) : '';
+  doc.setFont('helvetica','normal'); doc.setFontSize(9);
+  doc.text('Período: ' + periodo, W-M, 21, {align:'right'});
+
+  // Totales
+  const sum = k => rows.reduce((s,r)=>s+(r[k]||0),0);
+  const tot = sum('total'), dias = sum('dias'), agui = sum('aguinaldo');
+  const mesesTrab = rows.filter(r=>r.total>0||r.dias>0).length;
+  const kpis = [
+    ['TOTAL COBRADO', money(tot)],
+    ['PROMEDIO MENSUAL', money(mesesTrab?tot/mesesTrab:0)],
+    ['DÍAS TRABAJADOS', dias.toLocaleString('es-AR',{maximumFractionDigits:1})],
+    ['$ POR DÍA (sin aguin./vac.)', dias>0?money((tot-agui)/dias):'-'],
+  ];
+  const kw = (W-2*M-9)/4; let y = 38;
+  kpis.forEach((k,i)=>{
+    const x = M + i*(kw+3);
+    doc.setFillColor(...CREAM); doc.roundedRect(x,y,kw,18,1.5,1.5,'F');
+    doc.setTextColor(...INK3); doc.setFontSize(6.5); doc.setFont('helvetica','normal');
+    doc.text(k[0], x+3, y+6);
+    doc.setTextColor(...BROWN_MID); doc.setFontSize(11.5); doc.setFont('helvetica','bold');
+    doc.text(k[1], x+3, y+14);
+  });
+
+  // Tabla mes a mes
+  const body = meses.map(m=>{
+    const r = rows.find(d=>d.mes===m) || {dias:0,sueldo:0,extras:0,aguinaldo:0,total:0};
+    return [lblFn(m), r.dias.toLocaleString('es-AR',{maximumFractionDigits:1}), money(r.sueldo),
+      r.extras?money(r.extras):'-', r.aguinaldo?money(r.aguinaldo):'-', money(r.total)];
+  });
+  const foot = [
+    ['TOTAL', dias.toLocaleString('es-AR',{maximumFractionDigits:1}), money(sum('sueldo')), money(sum('extras')), money(agui), money(tot)],
+  ];
+  doc.autoTable({
+    startY: y+26, margin:{left:M,right:M},
+    head:[['Mes','Días','Sueldo / Guardia','Hs extra / Viandas','Aguinaldo / Vac.','Total cobrado']],
+    body, foot, theme:'plain',
+    styles:{font:'helvetica', fontSize:9.5, cellPadding:{top:3,bottom:3,left:3,right:3}, textColor:[42,31,20], halign:'right'},
+    headStyles:{fillColor:BROWN_DARK, textColor:[245,232,216], fontSize:7.5, fontStyle:'bold', halign:'right'},
+    footStyles:{fillColor:CREAM3, textColor:BROWN_DARK, fontStyle:'bold', halign:'right'},
+    columnStyles:{0:{halign:'left', fontStyle:'bold'}, 5:{fontStyle:'bold', textColor:BROWN_MID}},
+    didParseCell:d=>{ if(d.column.index===0) d.cell.styles.halign='left'; },
+    didDrawCell:d=>{ if(d.section==='body'){ doc.setDrawColor(...CREAM); doc.setLineWidth(0.2); doc.line(d.cell.x, d.cell.y+d.cell.height, d.cell.x+d.cell.width, d.cell.y+d.cell.height);} },
+  });
+
+  // Pie
+  const H = doc.internal.pageSize.getHeight();
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(M, H-18, W-M, H-18);
+  doc.setTextColor(...INK3); doc.setFontSize(7.5); doc.setFont('helvetica','normal');
+  doc.text('Importes según planilla de sueldos de Kokue Tuja S.R.L.', M, H-12);
+  doc.text('Emitido el ' + new Date().toLocaleDateString('es-AR'), W-M, H-12, {align:'right'});
+  return {doc, periodo};
+}
+function nombreArchivoReporte(emp, periodo){
+  const limpio = s => s.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _-]/g,' ').replace(/\s+/g,' ').trim();
+  return 'Sueldos ' + limpio(emp) + ' ' + limpio(periodo) + '.pdf';
+}
+
+// ---- ATAJOS DE PERÍODO ----
+function setUltimosMeses(n, btn){
+  const todos = allMesOrd();
+  selMes = new Set(n>0 ? todos.slice(-n) : todos);
+  document.querySelectorAll('#quick-per button').forEach(b=>b.classList.remove('active'));
+  if(btn) btn.classList.add('active');
+  buildFilters(); refresh();
+}
+
+// ---- PESTAÑA REPORTES ----
+function mesesReporte(){ return allMesOrd().filter(m=>selMes.has(m)); }
+function rowsReporte(emp){ const ms=new Set(mesesReporte()); return RAW.filter(r=>r.emp===emp&&ms.has(r.mes)); }
+function empsReporte(){ return [...selEmp].filter(e=>rowsReporte(e).some(r=>r.total>0||r.dias>0)).sort(); }
+function renderReportes(){
+  const meses = mesesReporte();
+  document.getElementById('rep-periodo').textContent = meses.length ? meses.map(getLbl).join(' · ') : 'Elegí al menos un mes';
+  let html='', gt=0, gd=0;
+  empsReporte().forEach(e=>{
+    const rs = rowsReporte(e);
+    const t = rs.reduce((s,r)=>s+r.total,0), d = rs.reduce((s,r)=>s+r.dias,0);
+    const n = rs.filter(r=>r.total>0||r.dias>0).length;
+    gt+=t; gd+=d;
+    html += `<tr><td style="text-align:left;font-weight:600">${e}</td><td>${n}</td><td>${d.toLocaleString('es-AR',{maximumFractionDigits:1})}</td>
+      <td style="font-weight:600">${fmtM(t)}</td><td>${fmtM(n?t/n:0)}</td>
+      <td style="text-align:center"><button class="btn-rep sec" data-emp="${encodeURIComponent(e)}" onclick="descargarReporte(decodeURIComponent(this.dataset.emp))">⬇ PDF</button></td></tr>`;
+  });
+  document.getElementById('tbody-rep').innerHTML = html || '<tr><td colspan="6" style="text-align:center;color:var(--ink-3)">Sin datos para el período elegido</td></tr>';
+  document.getElementById('tfoot-rep').innerHTML = html ? `<tr><td style="text-align:left">TOTAL</td><td></td><td>${gd.toLocaleString('es-AR',{maximumFractionDigits:1})}</td><td>${fmtM(gt)}</td><td></td><td></td></tr>` : '';
+}
+function generarPDFEmpleado(emp){
+  const meses = mesesReporte().filter(m=>rowsReporte(emp).some(r=>r.mes===m));
+  return buildReportePDF(window.jspdf.jsPDF, emp, rowsReporte(emp), meses, getLbl);
+}
+function descargarReporte(emp){
+  const {doc, periodo} = generarPDFEmpleado(emp);
+  doc.save(nombreArchivoReporte(emp, periodo));
+}
+async function descargarTodosReportes(){
+  const emps = empsReporte();
+  if(!emps.length) return;
+  const zip = new JSZip();
+  emps.forEach(e=>{ const {doc, periodo} = generarPDFEmpleado(e); zip.file(nombreArchivoReporte(e, periodo), doc.output('arraybuffer')); });
+  const meses = mesesReporte();
+  const blob = await zip.generateAsync({type:'blob'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Sueldos por empleado ' + getLbl(meses[0]) + (meses.length>1?' a '+getLbl(meses[meses.length-1]):'') + '.zip';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
 </script>
 </body>
 </html>
