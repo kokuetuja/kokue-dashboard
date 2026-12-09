@@ -1340,15 +1340,17 @@ function buildReporteGeneralPDF(JsPDF, rows, meses, lblFn){
   }).sort((a,b)=>b.t-a.t);
   const body = lista.map(x=>[x.e, fDias(x.n?x.d/x.n:0),
     ...meses.map(m=>{ const r=x.rs.find(z=>z.mes===m); return r?money(r.total):'-'; }),
-    money(x.t), x.d>0?money(x.t/x.d):'-']);
-  const foot = [['TOTAL', '', ...porMes.map(f=>money(f.total)), money(tot), dias>0?money(tot/dias):'-']];
-  const cs = {0:{halign:'left', fontStyle:'bold'}}; cs[2+meses.length] = {fontStyle:'bold', textColor:BROWN_MID};
+    money(x.t), money(x.n?x.t/x.n:0), x.d>0?money(x.t/x.d):'-']);
+  const foot = [['TOTAL', '', ...porMes.map(f=>money(f.total)), money(tot), money(data.length?tot/data.length:0), dias>0?money(tot/dias):'-']];
+  const cs = {0:{halign:'left', fontStyle:'bold'}};
+  for(let i=1;i<=4+meses.length;i++) cs[i] = {cellWidth:'wrap'};
+  Object.assign(cs[2+meses.length], {fontStyle:'bold', textColor:BROWN_MID}); Object.assign(cs[3+meses.length], {fontStyle:'bold'});
   doc.autoTable({
     startY: base+15, margin:{left:M,right:M, bottom:20},
-    head:[['Empleado','Prom. días/mes', ...meses.map(lblFn), 'Total período', '$ por día']],
+    head:[['Empleado','Prom. días/mes', ...meses.map(lblFn), 'Total período', 'Sueldo promedio', '$ por día']],
     body, foot, theme:'plain', showFoot:'lastPage',
-    styles:{font:'helvetica', fontSize: meses.length>4?7.5:8.5, cellPadding:{top:2.2,bottom:2.2,left:2.5,right:2.5}, textColor:[42,31,20], halign:'right'},
-    headStyles:{fillColor:BROWN_DARK, textColor:[245,232,216], fontSize:7.5, fontStyle:'bold', halign:'right'},
+    styles:{font:'helvetica', fontSize: meses.length>4?7:7.8, cellPadding:{top:2.2,bottom:2.2,left:1.8,right:1.8}, textColor:[42,31,20], halign:'right'},
+    headStyles:{fillColor:BROWN_DARK, textColor:[245,232,216], fontSize:6.8, fontStyle:'bold', halign:'right'},
     footStyles:{fillColor:CREAM3, textColor:BROWN_DARK, fontStyle:'bold', halign:'right'},
     columnStyles: cs,
     didParseCell:d=>{ if(d.column.index===0) d.cell.styles.halign='left'; },
@@ -1378,7 +1380,7 @@ function buildReporteGeneralPDF(JsPDF, rows, meses, lblFn){
   });
   const note = y + lista.length*rowH + 8;
   doc.setTextColor(...INK3); doc.setFont('helvetica','italic'); doc.setFontSize(7.5);
-  doc.text('Promedios calculados sobre los meses en que cada empleado tuvo días o cobro en el período.', M, note);
+  doc.text('Promedios (días, sueldo promedio) calculados sobre los meses en que cada empleado tuvo días o cobro en el período.', M, note);
   footer();
   return {doc, periodo};
 }
