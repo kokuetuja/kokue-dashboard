@@ -1185,7 +1185,7 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
   // Encabezado
   doc.setFillColor(...BROWN_DARK); doc.rect(0,0,W,30,'F');
   doc.setTextColor(245,232,216); doc.setFont('helvetica','normal'); doc.setFontSize(8);
-  doc.text('KOKUE TUJA S.R.L.  ·  RESUMEN DE HABERES COBRADOS', M, 11);
+  doc.text('KOKUE TUJA S.R.L.  ·  RESUMEN DE LO COBRADO', M, 11);
   doc.setFont('helvetica','bold'); doc.setFontSize(17);
   doc.text(emp, M, 21);
   const periodo = meses.length ? (lblFn(meses[0]) + (meses.length>1 ? ' a ' + lblFn(meses[meses.length-1]) : '')) : '';
@@ -1194,13 +1194,14 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
 
   // Totales
   const sum = k => rows.reduce((s,r)=>s+(r[k]||0),0);
-  const tot = sum('total'), dias = sum('dias'), agui = sum('aguinaldo');
+  const tot = sum('total'), dias = sum('dias');
   const mesesTrab = rows.filter(r=>r.total>0||r.dias>0).length;
+  const fDias = v => v.toLocaleString('es-AR',{maximumFractionDigits:1});
   const kpis = [
     ['TOTAL COBRADO', money(tot)],
     ['PROMEDIO MENSUAL', money(mesesTrab?tot/mesesTrab:0)],
-    ['DÍAS TRABAJADOS', dias.toLocaleString('es-AR',{maximumFractionDigits:1})],
-    ['$ POR DÍA (sin aguin./vac.)', dias>0?money((tot-agui)/dias):'-'],
+    ['DÍAS TRABAJADOS', fDias(dias)],
+    ['$ POR DÍA', dias>0?money(tot/dias):'-'],
   ];
   const kw = (W-2*M-9)/4; let y = 38;
   kpis.forEach((k,i)=>{
@@ -1212,36 +1213,47 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
     doc.text(k[1], x+3, y+14);
   });
 
-  // Tabla mes a mes
-  // Mes sin desglose: la planilla trae el total pero no sueldo/extras/aguinaldo
-  const sinDesg = r => r.total>0 && Math.abs((r.sueldo||0)+(r.extras||0)+(r.aguinaldo||0)) < 1;
-  const haySD = rows.some(sinDesg);
-  const body = meses.map(m=>{
-    const r = rows.find(d=>d.mes===m) || {dias:0,sueldo:0,extras:0,aguinaldo:0,total:0};
-    const sd = sinDesg(r);
-    return [lblFn(m), r.dias.toLocaleString('es-AR',{maximumFractionDigits:1}), sd?'s/d':money(r.sueldo),
-      sd?'s/d':(r.extras?money(r.extras):'-'), sd?'s/d':(r.aguinaldo?money(r.aguinaldo):'-'), money(r.total)];
+  // Datos por mes
+  const filas = meses.map(m=>{ const r = rows.find(d=>d.mes===m) || {dias:0,total:0}; return {m, dias:r.dias, total:r.total, xd: r.dias>0?r.total/r.dias:0}; });
+
+  // Gráfico: barras = total cobrado del mes; debajo, días y $ por día
+  y += 26;
+  doc.setTextColor(...BROWN_DARK); doc.setFont('helvetica','bold'); doc.setFontSize(9);
+  doc.text('TOTAL COBRADO POR MES', M, y);
+  const cy = y + 6, ch = 62, cw = W - 2*M;
+  const maxV = Math.max(...filas.map(f=>f.total), 1);
+  const base = cy + ch;
+  // líneas guía
+  doc.setDrawColor(...CREAM3); doc.setLineWidth(0.2);
+  for(let i=1;i<=4;i++){ const gy = base - ch*0.88*i/4; doc.line(M, gy, M+cw, gy); }
+  doc.setDrawColor(...INK3); doc.setLineWidth(0.3); doc.line(M, base, M+cw, base);
+  const slot = cw / Math.max(filas.length,1), bw = Math.min(28, slot*0.55);
+  filas.forEach((f,i)=>{
+    const cx = M + slot*i + slot/2;
+    const h = ch*0.88 * f.total / maxV;
+    doc.setFillColor(...BROWN_MID); doc.rect(cx-bw/2, base-h, bw, h, 'F');
+    doc.setTextColor(...BROWN_DARK); doc.setFont('helvetica','bold'); doc.setFontSize(8.5);
+    doc.text(money(f.total), cx, base-h-2, {align:'center'});
+    doc.setFontSize(9); doc.text(lblFn(f.m), cx, base+5, {align:'center'});
+    doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...INK3);
+    doc.text(fDias(f.dias)+' días  ·  '+(f.xd?money(f.xd)+'/día':'-'), cx, base+9.5, {align:'center'});
   });
-  const foot = [
-    ['TOTAL', dias.toLocaleString('es-AR',{maximumFractionDigits:1}),
-      haySD?'-':money(sum('sueldo')), haySD?'-':money(sum('extras')), haySD?'-':money(agui), money(tot)],
-  ];
+
+  // Tabla mes a mes
+  const body = filas.map(f=>[lblFn(f.m), fDias(f.dias), money(f.total), f.xd?money(f.xd):'-']);
+  const foot = [['TOTAL', fDias(dias), money(tot), dias>0?money(tot/dias):'-']];
   doc.autoTable({
-    startY: y+26, margin:{left:M,right:M},
-    head:[['Mes','Días','Sueldo / Guardia','Hs extra / Viandas','Aguinaldo / Vac.','Total cobrado']],
+    startY: base+16, margin:{left:M,right:M},
+    head:[['Mes','Días trabajados','Total cobrado','$ por día']],
     body, foot, theme:'plain',
-    styles:{font:'helvetica', fontSize:9.5, cellPadding:{top:3,bottom:3,left:3,right:3}, textColor:[42,31,20], halign:'right'},
-    headStyles:{fillColor:BROWN_DARK, textColor:[245,232,216], fontSize:7.5, fontStyle:'bold', halign:'right'},
+    styles:{font:'helvetica', fontSize:10, cellPadding:{top:3,bottom:3,left:4,right:4}, textColor:[42,31,20], halign:'right'},
+    headStyles:{fillColor:BROWN_DARK, textColor:[245,232,216], fontSize:8, fontStyle:'bold', halign:'right'},
     footStyles:{fillColor:CREAM3, textColor:BROWN_DARK, fontStyle:'bold', halign:'right'},
-    columnStyles:{0:{halign:'left', fontStyle:'bold'}, 5:{fontStyle:'bold', textColor:BROWN_MID}},
+    columnStyles:{0:{halign:'left', fontStyle:'bold'}, 2:{fontStyle:'bold', textColor:BROWN_MID}},
     didParseCell:d=>{ if(d.column.index===0) d.cell.styles.halign='left'; },
     didDrawCell:d=>{ if(d.section==='body'){ doc.setDrawColor(...CREAM); doc.setLineWidth(0.2); doc.line(d.cell.x, d.cell.y+d.cell.height, d.cell.x+d.cell.width, d.cell.y+d.cell.height);} },
   });
 
-  if(haySD){
-    doc.setTextColor(...INK3); doc.setFontSize(7.5); doc.setFont('helvetica','italic');
-    doc.text('s/d: para ese mes la planilla informa solo el total cobrado, sin desglose por concepto.', M, doc.lastAutoTable.finalY+6);
-  }
   // Pie
   const H = doc.internal.pageSize.getHeight();
   doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(M, H-18, W-M, H-18);
