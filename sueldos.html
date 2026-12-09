@@ -1213,13 +1213,18 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
   });
 
   // Tabla mes a mes
+  // Mes sin desglose: la planilla trae el total pero no sueldo/extras/aguinaldo
+  const sinDesg = r => r.total>0 && Math.abs((r.sueldo||0)+(r.extras||0)+(r.aguinaldo||0)) < 1;
+  const haySD = rows.some(sinDesg);
   const body = meses.map(m=>{
     const r = rows.find(d=>d.mes===m) || {dias:0,sueldo:0,extras:0,aguinaldo:0,total:0};
-    return [lblFn(m), r.dias.toLocaleString('es-AR',{maximumFractionDigits:1}), money(r.sueldo),
-      r.extras?money(r.extras):'-', r.aguinaldo?money(r.aguinaldo):'-', money(r.total)];
+    const sd = sinDesg(r);
+    return [lblFn(m), r.dias.toLocaleString('es-AR',{maximumFractionDigits:1}), sd?'s/d':money(r.sueldo),
+      sd?'s/d':(r.extras?money(r.extras):'-'), sd?'s/d':(r.aguinaldo?money(r.aguinaldo):'-'), money(r.total)];
   });
   const foot = [
-    ['TOTAL', dias.toLocaleString('es-AR',{maximumFractionDigits:1}), money(sum('sueldo')), money(sum('extras')), money(agui), money(tot)],
+    ['TOTAL', dias.toLocaleString('es-AR',{maximumFractionDigits:1}),
+      haySD?'-':money(sum('sueldo')), haySD?'-':money(sum('extras')), haySD?'-':money(agui), money(tot)],
   ];
   doc.autoTable({
     startY: y+26, margin:{left:M,right:M},
@@ -1233,6 +1238,10 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
     didDrawCell:d=>{ if(d.section==='body'){ doc.setDrawColor(...CREAM); doc.setLineWidth(0.2); doc.line(d.cell.x, d.cell.y+d.cell.height, d.cell.x+d.cell.width, d.cell.y+d.cell.height);} },
   });
 
+  if(haySD){
+    doc.setTextColor(...INK3); doc.setFontSize(7.5); doc.setFont('helvetica','italic');
+    doc.text('s/d: para ese mes la planilla informa solo el total cobrado, sin desglose por concepto.', M, doc.lastAutoTable.finalY+6);
+  }
   // Pie
   const H = doc.internal.pageSize.getHeight();
   doc.setDrawColor(...GOLD); doc.setLineWidth(0.4); doc.line(M, H-18, W-M, H-18);
