@@ -1200,7 +1200,7 @@ function buildReportePDF(JsPDF, emp, rows, meses, lblFn){
   const kpis = [
     ['TOTAL COBRADO', money(tot)],
     ['PROMEDIO MENSUAL', money(mesesTrab?tot/mesesTrab:0)],
-    ['DÍAS TRABAJADOS', fDias(dias)],
+    ['PROMEDIO DÍAS / MES', fDias(mesesTrab?dias/mesesTrab:0)],
     ['$ POR DÍA', dias>0?money(tot/dias):'-'],
   ];
   const kw = (W-2*M-9)/4; let y = 38;
